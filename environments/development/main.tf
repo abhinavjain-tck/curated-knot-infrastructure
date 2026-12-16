@@ -241,6 +241,12 @@ module "cloud_run_api" {
     # Origin the unsubscribe links in marketing email point at. Boot fails
     # without it (assertCommsEnv).
     COMMS_PUBLIC_BASE_URL = "https://develop.thecuratedknot.com"
+
+    # Paid plans: Razorpay in TEST mode. With this set, boot refuses a missing or
+    # malformed Razorpay secret and any live key. The app's deploy keeps both
+    # values (it merges env vars), so they are set only here.
+    PAYMENT_RAILS           = "razorpay-in"
+    FISCAL_DOCUMENTS_BUCKET = module.fiscal_documents.name
   }
 
   # ⚠️ This map and the app repo's `--set-secrets` list in
@@ -278,6 +284,13 @@ module "cloud_run_api" {
     # Signs one-click unsubscribe links; boot fails without it. Keep in step with
     # the app repo's --set-secrets list, like every entry above.
     COMMS_UNSUBSCRIBE_SIGNING_KEYS = "comms-unsubscribe-signing-keys"
+
+    # Razorpay test keys. The app repo's deploy-develop.yml passes the same three
+    # (extra_secrets); without them there, the next deploy drops them and the API
+    # refuses to boot because PAYMENT_RAILS is set above.
+    RAZORPAY_KEY_ID          = "razorpay-key-id"
+    RAZORPAY_KEY_SECRET      = "razorpay-key-secret"
+    RAZORPAY_WEBHOOK_SECRETS = "razorpay-webhook-secrets"
   }
 
   depends_on = [
@@ -360,6 +373,23 @@ module "user_uploads" {
   depends_on = [google_project_service.apis]
 }
 
+# Invoice and credit-note PDFs. Private: the API hands out short-lived signed
+# URLs. No lifecycle rule, because the app writes each PDF once and never again,
+# so deleting one would leave its invoice without a download.
+module "fiscal_documents" {
+  source = "../../modules/storage"
+
+  project_id               = var.project_id
+  location                 = upper(var.region)
+  name                     = "${local.name_prefix}-dev-fiscal-documents"
+  storage_class            = "STANDARD"
+  versioning_enabled       = false
+  public_access_prevention = "enforced"
+  labels                   = local.labels
+
+  depends_on = [google_project_service.apis]
+}
+
 # ─── Cloud Run Comms Worker ────────────────────────────────────────────────
 #
 # The ONLY process that runs pg-boss (comms 02 §7.3). Same image as the API,
@@ -432,6 +462,11 @@ module "cloud_run_worker" {
     # Origin the unsubscribe links in marketing email point at. Boot fails
     # without it (assertCommsEnv).
     COMMS_PUBLIC_BASE_URL = "https://develop.thecuratedknot.com"
+
+    # Paid plans: the worker applies payments, renders invoice PDFs and re-reads
+    # Razorpay, so it needs the same rail, keys and bucket as the API.
+    PAYMENT_RAILS           = "razorpay-in"
+    FISCAL_DOCUMENTS_BUCKET = module.fiscal_documents.name
   }
 
   # Names only — values live in Secret Manager, created out of band.
@@ -450,6 +485,11 @@ module "cloud_run_worker" {
     # Signs the one-click unsubscribe links the worker puts in marketing email;
     # boot fails without it.
     COMMS_UNSUBSCRIBE_SIGNING_KEYS = "comms-unsubscribe-signing-keys"
+
+    # Razorpay test keys, the same three as the API.
+    RAZORPAY_KEY_ID          = "razorpay-key-id"
+    RAZORPAY_KEY_SECRET      = "razorpay-key-secret"
+    RAZORPAY_WEBHOOK_SECRETS = "razorpay-webhook-secrets"
   }
 
   depends_on = [
