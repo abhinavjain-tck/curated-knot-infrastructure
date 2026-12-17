@@ -81,6 +81,23 @@ variable "database_flags" {
   default     = {}
 }
 
+variable "ssl_mode" {
+  description = "Which direct connections are accepted, e.g. ENCRYPTED_ONLY. Null leaves the live setting as it is."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.ssl_mode == null ? true : contains(["ALLOW_UNENCRYPTED_AND_ENCRYPTED", "ENCRYPTED_ONLY"], var.ssl_mode)
+    error_message = "The ssl_mode must be ALLOW_UNENCRYPTED_AND_ENCRYPTED or ENCRYPTED_ONLY."
+  }
+}
+
+variable "deletion_protection_enabled" {
+  description = "Google refuses to delete the instance from anywhere, the console and gcloud included. Terraform's own deletion_protection only stops Terraform."
+  type        = bool
+  default     = null
+}
+
 variable "labels" {
   description = "Labels to apply to the instance"
   type        = map(string)
@@ -102,6 +119,8 @@ resource "google_sql_database_instance" "main" {
     disk_type         = "PD_SSD"
     edition           = "ENTERPRISE"
     pricing_plan      = "PER_USE"
+
+    deletion_protection_enabled = var.deletion_protection_enabled
 
     # Empty map emits no blocks, so existing instances are a plan no-diff.
     dynamic "database_flags" {
@@ -126,6 +145,7 @@ resource "google_sql_database_instance" "main" {
 
     ip_configuration {
       ipv4_enabled = true
+      ssl_mode     = var.ssl_mode
 
       dynamic "authorized_networks" {
         for_each = var.authorized_networks
