@@ -141,10 +141,17 @@ module "cloud_sql" {
   # + the superuser reserve already exceeds it, before apps/web's own
   # serverless draw. 50 leaves real headroom on 0.6 GB of RAM.
   #
-  # ⚠️ Changing this RESTARTS the instance. Apply it deliberately.
+  # ⚠️ Changing max_connections RESTARTS the instance. Apply it deliberately.
   database_flags = {
     max_connections = "50"
+    # No restart. Records every sign-in that worked, with its login, address and encryption. Failed ones are always recorded.
+    log_connections = "on"
   }
+
+  # The instance is open to any address (see authorized_networks), so plain-text connections are refused.
+  ssl_mode                    = "ENCRYPTED_ONLY"
+  deletion_protection_enabled = true
+
   disk_size           = 10      # Minimal disk for dev
   availability_type   = "ZONAL" # No HA needed for dev
   backup_enabled      = true
