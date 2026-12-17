@@ -93,7 +93,7 @@ variable "ssl_mode" {
 }
 
 variable "deletion_protection_enabled" {
-  description = "Google refuses to delete the instance from anywhere, the console and gcloud included. Terraform's own deletion_protection only stops Terraform."
+  description = "Google refuses to delete the instance from anywhere, the console and gcloud included. Terraform's own deletion_protection only stops Terraform. Unset means off: an apply turns off protection that was switched on in the console."
   type        = bool
   default     = null
 }
