@@ -141,7 +141,14 @@ module "cloud_sql" {
   # ⚠️ Changing this RESTARTS the instance. Apply it deliberately.
   database_flags = {
     max_connections = "50"
+    # No restart. Records every sign-in that worked, with its login, address and encryption. Failed ones are always recorded.
+    # Read these before requiring encryption: they show whether anything still connects without it.
+    log_connections = "on"
   }
+
+  # Google refuses to delete the instance from anywhere, the console and gcloud included. No restart.
+  deletion_protection_enabled = true
+
   disk_size           = 10 # Match existing
   availability_type   = "ZONAL"
   backup_enabled      = true
