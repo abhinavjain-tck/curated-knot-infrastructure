@@ -262,6 +262,13 @@ module "cloud_run_api" {
     # Origin the unsubscribe links in marketing email point at. Boot fails
     # without it (assertCommsEnv).
     COMMS_PUBLIC_BASE_URL = "https://thecuratedknot.com"
+
+    # Paid plans: Razorpay in LIVE mode. With this set, boot refuses a missing or
+    # malformed Razorpay secret and any test key (ENVIRONMENT=production). Selling
+    # stays off until the admin switches (bill_settings) are turned on; this only
+    # gives the API a rail and somewhere to keep invoices.
+    PAYMENT_RAILS           = "razorpay-in"
+    FISCAL_DOCUMENTS_BUCKET = module.fiscal_documents.name
   }
 
   # ⚠️ This map and the app repo's `--set-secrets` list in
@@ -299,6 +306,13 @@ module "cloud_run_api" {
     # Signs one-click unsubscribe links; boot fails without it. Keep in step with
     # the app repo's --set-secrets list, like every entry above.
     COMMS_UNSUBSCRIBE_SIGNING_KEYS = "comms-unsubscribe-signing-keys"
+
+    # Razorpay LIVE keys. The app repo's deploy-production.yml must pass the same
+    # three (extra_secrets) BEFORE this is applied: a deploy without them drops
+    # them, and the API refuses to boot because PAYMENT_RAILS is set above.
+    RAZORPAY_KEY_ID          = "razorpay-key-id"
+    RAZORPAY_KEY_SECRET      = "razorpay-key-secret"
+    RAZORPAY_WEBHOOK_SECRETS = "razorpay-webhook-secrets"
   }
 
   depends_on = [
@@ -354,6 +368,34 @@ module "user_uploads" {
   lifecycle_rules = []
 
   depends_on = [google_project_service.apis]
+}
+
+# Invoice and credit-note PDFs. Private: the API hands out short-lived signed
+# URLs (the API account can already sign its own, see api_self_sign). No
+# lifecycle rule: the app writes each PDF once and never again, and GST records
+# must be kept for years, so nothing here deletes them.
+module "fiscal_documents" {
+  source = "../../modules/storage"
+
+  project_id               = var.project_id
+  location                 = upper(var.region)
+  name                     = "${local.name_prefix}-fiscal-documents"
+  storage_class            = "STANDARD"
+  versioning_enabled       = false
+  public_access_prevention = "enforced"
+  labels                   = local.labels
+
+  depends_on = [google_project_service.apis]
+}
+
+# The API and worker share the API service account, which has no project-wide
+# storage role here (unlike development): give it this bucket only.
+resource "google_storage_bucket_iam_member" "api_fiscal_documents_admin" {
+  bucket = module.fiscal_documents.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${module.api_service_account.email}"
+
+  depends_on = [module.api_service_account, module.fiscal_documents]
 }
 
 # ─── Cloud Run Comms Worker ────────────────────────────────────────────────
@@ -428,6 +470,11 @@ module "cloud_run_worker" {
     # Origin the unsubscribe links in marketing email point at. Boot fails
     # without it (assertCommsEnv).
     COMMS_PUBLIC_BASE_URL = "https://thecuratedknot.com"
+
+    # Paid plans: the worker applies payments, renders invoice PDFs and re-reads
+    # Razorpay, so it needs the same rail, keys and bucket as the API.
+    PAYMENT_RAILS           = "razorpay-in"
+    FISCAL_DOCUMENTS_BUCKET = module.fiscal_documents.name
   }
 
   # Names only — values live in Secret Manager, created out of band.
@@ -447,6 +494,12 @@ module "cloud_run_worker" {
     # Signs the one-click unsubscribe links the worker puts in marketing email;
     # boot fails without it.
     COMMS_UNSUBSCRIBE_SIGNING_KEYS = "comms-unsubscribe-signing-keys"
+
+    # Razorpay LIVE keys, the same three as the API. Terraform alone sets these
+    # (the worker's deploy only changes its image), so no workflow change is needed.
+    RAZORPAY_KEY_ID          = "razorpay-key-id"
+    RAZORPAY_KEY_SECRET      = "razorpay-key-secret"
+    RAZORPAY_WEBHOOK_SECRETS = "razorpay-webhook-secrets"
   }
 
   depends_on = [
